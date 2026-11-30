@@ -1,0 +1,19 @@
+# git_status: number of added (+), modified (~) and removed (-) files
+_ps1_git_status() {
+	REPLY=''
+	local out line x y
+	out=$(git status --porcelain 2>/dev/null) || return
+	local -i a=0 m=0 d=0
+	for line in ${(f)out}; do
+		x=${line[1]} y=${line[2]}
+		if [[ $x == '?' || $x == A ]]; then (( a++ ))
+		elif [[ $x == D || $y == D ]]; then (( d++ ))
+		else (( m++ ))
+		fi
+	done
+	local -a s
+	(( a )) && s+=("+$a")
+	(( m )) && s+=("~$m")
+	(( d )) && s+=("-$d")
+	REPLY=${(j: :)s}
+}

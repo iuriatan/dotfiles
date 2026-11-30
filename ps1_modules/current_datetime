@@ -1,0 +1,2 @@
+# current_datetime: ISO 8601 basic, UTC (e.g. 20261130T141300Z)
+_ps1_current_datetime() { REPLY=$(TZ=UTC date +%Y%m%dT%H%M%SZ) }

@@ -1,0 +1,5 @@
+# git_branch: current branch (or short SHA when detached), empty outside git
+_ps1_git_branch() {
+	REPLY=$(git symbolic-ref --short -q HEAD 2>/dev/null || git rev-parse --short -q HEAD 2>/dev/null)
+	REPLY=${REPLY//\%/%%}
+}

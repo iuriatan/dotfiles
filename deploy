@@ -1,0 +1,174 @@
+#!/usr/bin/env bash
+# deploy — install dotfiles on this machine (macOS / Linux)
+set -u
+
+HERE=$(cd "$(dirname "$0")" && pwd -P)
+# shellcheck source=lib/common.sh
+. "$HERE/lib/common.sh"
+
+DEFAULT_DIR=$HOME/.dotfiles
+
+cat <<EOF
+${c_bld}Dotfiles deploy${c_rst}
+  1. configure variables
+  2. choose and install dependencies
+  3. back up existing dotfiles
+  4. link the managed configuration files into \$HOME
+  5. start a fresh shell with the new configuration
+
+EOF
+
+# ------------------------------------------------------------ 1. variables --
+# Reuse values from a previous deploy as defaults
+for envf in "${DOTFILES_DIR:-$DEFAULT_DIR}/.env" "$HERE/.env"; do
+	# shellcheck disable=SC1090
+	[ -r "$envf" ] && . "$envf" && break
+done
+
+info "Configuration (press Enter to accept the default)"
+ask DOTFILES_DIR "DOTFILES_DIR" "${DOTFILES_DIR:-$DEFAULT_DIR}"
+DOTFILES_DIR=${DOTFILES_DIR/#\~/$HOME}
+ask ANTHROPIC_KEY "ANTHROPIC_KEY (used by \`llm\`)" "${ANTHROPIC_KEY:-}" secret
+[ -z "$ANTHROPIC_KEY" ] && warn "ANTHROPIC_KEY is empty; \`llm\` will not work until it is set in \$DOTFILES_DIR/.env"
+export DOTFILES_DIR
+
+# --------------------------------------------------------- repo location ----
+if [ "$HERE" != "$(cd "$DOTFILES_DIR" 2>/dev/null && pwd -P)" ]; then
+	if [ -e "$DOTFILES_DIR" ]; then
+		if [ -d "$DOTFILES_DIR/.git" ]; then
+			info "$DOTFILES_DIR already exists; updating it"
+			git -C "$DOTFILES_DIR" pull --ff-only || warn "git pull failed; using it as is"
+		else
+			die "$DOTFILES_DIR exists and is not a git checkout; move it away or choose another DOTFILES_DIR"
+		fi
+	else
+		mkdir -p "$(dirname "$DOTFILES_DIR")"
+		ln -s "$HERE" "$DOTFILES_DIR" && ok "linked $DOTFILES_DIR → $HERE"
+	fi
+	[ -x "$DOTFILES_DIR/deploy" ] || die "$DOTFILES_DIR does not contain a deploy script"
+fi
+DOTFILES_DIR=$(cd "$DOTFILES_DIR" && pwd)
+
+# The repo location lives in git itself; `dotfiles update` pulls from it
+if [ -z "$(git -C "$DOTFILES_DIR" remote 2>/dev/null)" ]; then
+	warn "$DOTFILES_DIR has no git remote; \`dotfiles update\` will not pull until you add one (git remote add origin <url>)"
+fi
+
+# shellcheck source=lib/link.sh
+. "$DOTFILES_DIR/lib/link.sh"
+# shellcheck source=lib/ps1.sh
+. "$DOTFILES_DIR/lib/ps1.sh"
+
+ENV_FILE=$DOTFILES_DIR/.env
+(
+	umask 077
+	{
+		echo "# Written by deploy. Sourced by zsh; not versioned."
+		printf 'DOTFILES_DIR=%q\n' "$DOTFILES_DIR"
+		printf 'ANTHROPIC_KEY=%q\n' "$ANTHROPIC_KEY"
+	} > "$ENV_FILE"
+)
+chmod 600 "$ENV_FILE"
+ok "saved ${ENV_FILE/#$HOME/~} (mode 600)"
+
+# --------------------------------------------------------- 2. dependencies --
+echo
+detect_pm || true
+if [ "${PM:-}" != nix ] && command -v nix >/dev/null 2>&1; then
+	if [ -n "${PM:-}" ]; then
+		read -r -p "Install packages with [${PM}] or nix? " choice
+		[ "$choice" = nix ] && PM=nix
+	else
+		PM=nix
+	fi
+fi
+
+SPECS=()
+SEL=()
+while IFS= read -r line; do
+	SPECS+=("$line")
+	if tool_has_flag "$line" optional; then SEL+=(0); else SEL+=(1); fi
+done < <(applicable_tools "$DOTFILES_DIR/system_tools" "$DOTFILES_DIR/user_tools")
+N_SYSTEM=$(applicable_tools "$DOTFILES_DIR/system_tools" | wc -l | tr -d ' ')
+
+info "Dependencies (package manager: ${PM:-none found})"
+INSTALLED=()
+for i in "${!SPECS[@]}"; do
+	if tool_installed "${SPECS[$i]}"; then INSTALLED+=(1); else INSTALLED+=(0); fi
+done
+
+while true; do
+	echo
+	for i in "${!SPECS[@]}"; do
+		box="[ ]"; [ "${SEL[$i]}" = 1 ] && box="[x]"
+		mark=""; [ "${INSTALLED[$i]}" = 1 ] && mark="${c_grn}✓ installed${c_rst}"
+		src="system"; [ "$i" -ge "$N_SYSTEM" ] && src="user"
+		printf '  %s %2d) %-22s %s%-6s%s %s\n' "$box" $((i + 1)) "$(tool_name "${SPECS[$i]}")" "$c_dim" "$src" "$c_rst" "$mark"
+	done
+	echo
+	read -r -p "Toggle numbers (e.g. '3 5'), 'a <pkg> [opts]' to add, Enter to continue: " input
+	case $input in
+		"") break ;;
+		a\ *)
+			new=${input#a }
+			SPECS+=("$new"); SEL+=(1)
+			if tool_installed "$new"; then INSTALLED+=(1); else INSTALLED+=(0); fi
+			echo "$new" >> "$DOTFILES_DIR/user_tools"
+			ok "added $(tool_name "$new") to user_tools"
+			;;
+		*)
+			for n in $input; do
+				case $n in *[!0-9]*) warn "ignored '$n'"; continue ;; esac
+				i=$((n - 1))
+				if [ "$i" -ge 0 ] && [ "$i" -lt ${#SPECS[@]} ]; then
+					SEL[$i]=$((1 - SEL[$i]))
+				else
+					warn "no item $n"
+				fi
+			done
+			;;
+	esac
+done
+
+# ------------------------------------------------------------- 3. install --
+TO_INSTALL=()
+for i in "${!SPECS[@]}"; do
+	[ "${SEL[$i]}" = 1 ] && [ "${INSTALLED[$i]}" = 0 ] && TO_INSTALL+=("${SPECS[$i]}")
+done
+if [ ${#TO_INSTALL[@]} -gt 0 ]; then
+	if [ -z "${PM:-}" ]; then
+		warn "no package manager found; install these manually: $(for l in "${TO_INSTALL[@]}"; do printf '%s ' "$(tool_name "$l")"; done)"
+	else
+		install_tool_lines "${TO_INSTALL[@]}" || warn "some packages failed to install"
+	fi
+else
+	ok "nothing to install"
+fi
+
+ZSH_BIN=$(command -v zsh || true)
+if [ -n "$ZSH_BIN" ] && [ "$(basename "${SHELL:-}")" != zsh ]; then
+	if confirm "Login shell is ${SHELL:-unknown}. Change it to zsh?"; then
+		grep -qx "$ZSH_BIN" /etc/shells || echo "$ZSH_BIN" | sudo tee -a /etc/shells >/dev/null
+		chsh -s "$ZSH_BIN"
+	fi
+fi
+
+# ------------------------------------------------------ 4/5. backup + link --
+echo
+info "Linking configuration files (backups go to ${BACKUP_DIR/#$HOME/~})"
+fix_links
+check_links >/dev/null || warn "some links could not be created; run \`dotfiles link\`"
+
+case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) warn "~/.local/bin is not in PATH yet; the new .zprofile adds it" ;; esac
+
+echo
+info "Building PS1"
+build_ps1
+
+# ------------------------------------------------------------- 6. source --
+echo
+ok "Done."
+if [ -n "$ZSH_BIN" ] && [ -t 0 ] && confirm "Start a new login zsh with the new configuration now?"; then
+	exec "$ZSH_BIN" -l
+fi
+echo "Open a new terminal (or run: exec zsh -l) to load the new configuration."

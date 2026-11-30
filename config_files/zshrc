@@ -1,0 +1,51 @@
+# ~/.zshrc — managed by dotfiles (config_files/zshrc). Interactive shell setup.
+# Machine-specific additions go in ~/.zshrc.local (not versioned).
+
+# Non-login shells (e.g. most Linux terminal emulators) still get the profile
+[[ -z $DOTFILES_PROFILE_LOADED && -r ~/.zprofile ]] && source ~/.zprofile
+
+export DOTFILES_DIR=${${(%):-%x}:A:h:h}
+[[ -r $DOTFILES_DIR/.env ]] && source $DOTFILES_DIR/.env
+
+zmodload zsh/datetime zsh/parameter
+autoload -Uz add-zsh-hook
+
+# ------------------------------------------------------------------ history --
+HISTFILE=~/.zsh_history
+HISTSIZE=100000
+SAVEHIST=100000
+setopt extended_history inc_append_history share_history
+setopt hist_ignore_all_dups hist_ignore_space hist_reduce_blanks
+
+bindkey -e
+stty -ixon 2>/dev/null  # free Ctrl-S / Ctrl-Q (also for vim mappings)
+
+# ------------------------------------------------------------------ aliases --
+if (( $+commands[nvim] )); then
+	alias vim=nvim vi=nvim
+	export EDITOR=nvim VISUAL=nvim SYSTEMD_EDITOR=nvim
+fi
+(( $+commands[eza] )) && alias ls=eza
+[[ $OSTYPE == darwin* ]] && alias rosetta='arch -x86_64 zsh --login'
+[[ -x '/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code' ]] &&
+	alias code='/Applications/Visual\ Studio\ Code.app/Contents/Resources/app/bin/code'
+
+# ---------------------------------------------------------------- functions --
+for _f in $DOTFILES_DIR/functions/*(N.); do source $_f; done
+unset _f
+
+# -------------------------------------------- hooks, history, autosuggestion --
+source $DOTFILES_DIR/config_files/zsh/hooks.zsh
+source $DOTFILES_DIR/config_files/zsh/history_widget.zsh
+source $DOTFILES_DIR/config_files/zsh/completion.zsh
+
+# ---------------------------------------------------------------------- PS1 --
+[[ -r $DOTFILES_DIR/.cache/ps1.zsh ]] || $DOTFILES_DIR/bin/dotfiles ps1 >/dev/null
+[[ -r $DOTFILES_DIR/.cache/ps1.zsh ]] && source $DOTFILES_DIR/.cache/ps1.zsh
+
+# ------------------------------------------------------- tool integrations --
+(( $+commands[zoxide] )) && eval "$(zoxide init zsh)"
+(( $+commands[direnv] )) && eval "$(direnv hook zsh)"  # activates devenv/nix shells via .envrc
+
+[[ -r ~/.zshrc.local ]] && source ~/.zshrc.local
+:  # start with a clean exit status for the first prompt

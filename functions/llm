@@ -1,0 +1,124 @@
+# llm — context-free chat with Claude through the Messages API (curl + jq).
+# usage: llm [-m model] [-s system prompt] [-e effort]
+# In the session: /reset clears the conversation, /exit or Ctrl-D quits,
+# Ctrl-C cancels the reply being streamed.
+# Env: ANTHROPIC_KEY (from $DOTFILES_DIR/.env), LLM_MODEL, LLM_EFFORT.
+llm() {
+	emulate -L zsh
+	setopt local_traps pipe_fail
+
+	local model=${LLM_MODEL:-claude-opus-5-5} system='' effort=${LLM_EFFORT:-low}
+	while (( $# )); do
+		case $1 in
+			-m|--model) model=$2; shift 2 ;;
+			-s|--system) system=$2; shift 2 ;;
+			-e|--effort) effort=$2; shift 2 ;;
+			-h|--help)
+				print -r -- 'usage: llm [-m model] [-s system prompt] [-e low|medium|high|xhigh|max]'
+				print -r -- '  in session: /reset clears the conversation, /exit or Ctrl-D quits'
+				return 0 ;;
+			*) print -u2 "llm: unknown option '$1'"; return 2 ;;
+		esac
+	done
+
+	local key=${ANTHROPIC_KEY:-$ANTHROPIC_API_KEY}
+	if [[ -z $key ]]; then
+		print -u2 "llm: ANTHROPIC_KEY is not set (run deploy or edit \$DOTFILES_DIR/.env)"
+		return 1
+	fi
+	if ! (( $+commands[curl] && $+commands[jq] )); then
+		print -u2 "llm: curl and jq are required (dotfiles deps)"
+		return 1
+	fi
+
+	# Server-side refusal fallback, for the models that support it
+	local fallback=false
+	case $model in
+		claude-fable-5-2|claude-fable-5-1|claude-opus-5-5|claude-opus-5|claude-sonnet-5-5) fallback=true ;;
+	esac
+
+	local tmp
+	tmp=$(mktemp -d "${TMPDIR:-/tmp}/llm.XXXXXX") || return 1
+	trap "rm -rf ${(q)tmp}" EXIT
+	trap 'print -u2 -P "\n%F{8}[cancelled]%f"' INT
+
+	# Headers in a 0600 file so the key never shows up in `ps`
+	(
+		umask 077
+		print -r -- "x-api-key: $key"
+		print -r -- "anthropic-version: 2026-10-21"
+		print -r -- "content-type: application/json"
+		[[ $fallback == true ]] && print -r -- "anthropic-beta: server-side-fallback-2026-07-01"
+	) > $tmp/headers
+
+	# Rebuild each assistant turn's content blocks (text, thinking + signature,
+	# fallback markers) from the SSE stream, so they are sent back unchanged.
+	local assemble='
+		[ split("\n")[] | select(startswith("data: ")) | .[6:] | fromjson? ]
+		| reduce .[] as $e ({};
+			if $e.type == "content_block_start" then .[$e.index|tostring] = $e.content_block
+			elif $e.type == "content_block_delta" then
+				($e.index|tostring) as $i
+				| if   $e.delta.type == "text_delta"      then .[$i].text      += $e.delta.text
+				  elif $e.delta.type == "thinking_delta"  then .[$i].thinking  += $e.delta.thinking
+				  elif $e.delta.type == "signature_delta" then .[$i].signature  = $e.delta.signature
+				  else . end
+			else . end)
+		| to_entries | sort_by(.key|tonumber) | map(.value)'
+
+	local render='
+		select(startswith("data: ")) | .[6:] | fromjson? |
+		if .type == "content_block_delta" and .delta.type == "text_delta" then .delta.text
+		elif .type == "error" then "\n[error] \(.error.message)"
+		elif .type == "message_delta" and .delta.stop_reason == "refusal" then "\n[declined]"
+		elif .type == "message_delta" and .delta.stop_reason == "max_tokens" then "\n[truncated: max_tokens]"
+		else empty end'
+
+	local messages='[]' prev line content
+	print -P "%F{8}llm · $model · effort $effort · /reset /exit%f"
+
+	while true; do
+		line=''
+		if [[ -t 0 ]]; then
+			vared -p '%B%F{cyan}you>%f%b ' -c line || { print; break }
+		else
+			IFS= read -r line || break
+		fi
+		[[ -z ${line//[[:space:]]/} ]] && continue
+		case $line in
+			/exit|/quit) break ;;
+			/reset) messages='[]'; print -P '%F{8}(conversation cleared)%f'; continue ;;
+		esac
+
+		prev=$messages
+		messages=$(jq -c --arg t "$line" '. + [{role: "user", content: $t}]' <<<"$messages")
+		jq -n --arg model "$model" --arg sys "$system" --arg effort "$effort" \
+			--argjson msgs "$messages" --argjson fb "$fallback" '
+			{model: $model, max_tokens: 64000, stream: true, messages: $msgs,
+			 output_config: {effort: $effort}}
+			+ (if $sys != "" then {system: $sys} else {} end)
+			+ (if $fb then {fallbacks: "default"} else {} end)' > $tmp/req.json
+
+		print -nP '%B%F{magenta}claude>%f%b '
+		: > $tmp/raw
+		curl -sSN https://api.anthropic.com/v1/messages \
+			-H @$tmp/headers --data-binary @$tmp/req.json \
+			| tee $tmp/raw | jq --unbuffered -Rrj "$render"
+		print
+
+		if ! grep -q '^data: ' $tmp/raw; then
+			# Not an event stream: HTTP-level error body (or nothing at all)
+			jq -r '"[error] " + (.error.message // tostring)' $tmp/raw >&2 2>/dev/null ||
+				print -u2 "[error] no response"
+			messages=$prev
+			continue
+		fi
+		if ! grep -q '"type":"message_stop"' $tmp/raw ||
+			grep -q '"stop_reason":"refusal"' $tmp/raw; then
+			messages=$prev   # incomplete or declined turn: drop it from the conversation
+			continue
+		fi
+		content=$(jq -Rsc "$assemble" $tmp/raw)
+		messages=$(jq -c --argjson c "$content" '. + [{role: "assistant", content: $c}]' <<<"$messages")
+	done
+}

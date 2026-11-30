@@ -1,0 +1,3 @@
+# Your own tools, same format as system_tools. `deploy` appends additions here.
+zoxide
+tmux

@@ -1,0 +1,44 @@
+# timer <duration> "message" — warn after a period of time (terminal + GUI)
+# duration: <N>[s|m|h|d], combinable, e.g. 90s, 15m, 1h30m, 2d
+timer() {
+	if (( $# < 2 )); then
+		print -u2 'usage: timer <N>[s|m|h|d]... "message"   e.g. timer 15m "check-in"'
+		return 2
+	fi
+	local spec=$1; shift
+	local msg="$*" rest=$spec secs=0
+	while [[ -n $rest ]]; do
+		if [[ $rest =~ '^([0-9]+)([smhd]?)(.*)$' ]]; then
+			case ${match[2]:-s} in
+				s) (( secs += match[1] )) ;;
+				m) (( secs += match[1] * 60 )) ;;
+				h) (( secs += match[1] * 3600 )) ;;
+				d) (( secs += match[1] * 86400 )) ;;
+			esac
+			rest=${match[3]}
+		else
+			print -u2 "timer: invalid duration '$spec'"
+			return 2
+		fi
+	done
+	(( secs > 0 )) || { print -u2 "timer: duration must be > 0"; return 2 }
+
+	zmodload zsh/datetime
+	local target=$(( EPOCHSECONDS + secs )) when tty=$TTY
+	strftime -s when '%Y-%m-%d %H:%M:%S' $target
+	(
+		# Wall-clock loop: keeps the deadline even if the machine sleeps meanwhile
+		while (( EPOCHSECONDS < target )); do
+			sleep $(( target - EPOCHSECONDS > 60 ? 60 : target - EPOCHSECONDS ))
+		done
+		[[ -n $tty && -w $tty ]] && print -r -- $'\a\n'"⏰ timer ($spec): $msg" > $tty
+		if [[ $OSTYPE == darwin* ]]; then
+			osascript -e 'on run argv' \
+				-e 'display notification (item 1 of argv) with title "timer" sound name "Glass"' \
+				-e 'end run' "$msg" >/dev/null 2>&1
+		elif (( $+commands[notify-send] )); then
+			notify-send -u critical "timer" "$msg" >/dev/null 2>&1
+		fi
+	) </dev/null >/dev/null 2>&1 &!
+	print -r -- "timer set: \"$msg\" at $when"
+}

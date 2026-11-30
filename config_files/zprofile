@@ -1,0 +1,63 @@
+# ~/.zprofile — managed by dotfiles (config_files/zprofile). Login-shell environment.
+# Machine-specific additions go in ~/.zprofile.local (not versioned).
+
+export DOTFILES_PROFILE_LOADED=1
+# Repo location = two levels above this file's real path (config_files/zprofile)
+export DOTFILES_DIR=${${(%):-%x}:A:h:h}
+
+typeset -U path  # keep PATH entries unique
+
+# Homebrew (feat. Rosetta: x86_64 shells use the Intel prefix)
+if [[ -d /usr/local/Homebrew && $(uname -m) == x86_64 ]]; then
+	eval "$(/usr/local/Homebrew/bin/brew shellenv)"
+elif [[ -d /opt/homebrew && $(uname -m) == arm64 ]]; then
+	eval "$(/opt/homebrew/bin/brew shellenv)"
+elif [[ -d /home/linuxbrew/.linuxbrew ]]; then
+	eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+fi
+
+# Nix (multi-user daemon or single-user install)
+if [[ -r /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh ]]; then
+	source /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh
+elif [[ -r $HOME/.nix-profile/etc/profile.d/nix.sh ]]; then
+	source $HOME/.nix-profile/etc/profile.d/nix.sh
+fi
+
+# asdf (https://asdf-vm.com/)
+if [[ -d $HOME/.asdf ]]; then
+	export ASDF_DATA_DIR=$HOME/.asdf
+	path=($ASDF_DATA_DIR/shims $path)
+fi
+
+# rustup
+[[ -r $HOME/.cargo/env ]] && source $HOME/.cargo/env
+
+# solana-cli
+[[ -d $HOME/.local/share/solana/install/active_release/bin ]] && path+=($HOME/.local/share/solana/install/active_release/bin)
+
+# brew-managed bison
+[[ -d /opt/homebrew/opt/bison/bin ]] && path=(/opt/homebrew/opt/bison/bin $path)
+
+# Android SDK
+for sdk in $HOME/Android/Sdk $HOME/Library/Android/sdk; do
+	if [[ -d $sdk ]]; then
+		export ANDROID_HOME=$sdk
+		path+=($sdk/emulator $sdk/tools $sdk/tools/bin $sdk/platform-tools)
+		break
+	fi
+done
+unset sdk
+
+# mint, flyctl
+[[ -d $HOME/.mint/bin ]] && path=($HOME/.mint/bin $path)
+[[ -d $HOME/.fly/bin ]] && path=($HOME/.fly/bin $path)
+
+# OrbStack command-line tools
+source ~/.orbstack/shell/init.zsh 2>/dev/null || :
+
+# Personal binaries take precedence (dotfiles CLI lives in ~/.local/bin)
+path=($HOME/.local/bin $path)
+[[ -d $HOME/bin ]] && path=($HOME/bin $path)
+export PATH
+
+[[ -r $HOME/.zprofile.local ]] && source $HOME/.zprofile.local

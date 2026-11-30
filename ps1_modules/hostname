@@ -1,0 +1,2 @@
+# hostname: short host name
+_ps1_hostname() { REPLY='%m' }

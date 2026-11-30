@@ -1,0 +1,19 @@
+# randpass N [--with-symbols|--only-numbers] — random string of N characters
+randpass() {
+	local n='' set='[:alnum:]' a
+	for a in "$@"; do
+		case $a in
+			--with-symbols) set='[:alnum:][:punct:]' ;;
+			--only-numbers) set='0-9' ;;
+			<1->) n=$a ;;
+			-h|--help) n='' ; break ;;
+			*) print -u2 "randpass: unknown argument '$a'"; return 2 ;;
+		esac
+	done
+	if [[ -z $n ]]; then
+		print -u2 "usage: randpass <length> [--with-symbols|--only-numbers]"
+		return 2
+	fi
+	LC_ALL=C tr -dc "$set" </dev/urandom | head -c "$n"
+	print
+}

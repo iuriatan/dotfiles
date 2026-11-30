@@ -1,0 +1,14 @@
+# Required by dotfiles itself.
+# <name> [bin:<binary>|-] [brew:<pkg>|-] [pacman:<pkg>|-] [yay:<pkg>] [nix:<pkg>|-] [optional]
+zsh
+git
+curl
+jq                                       # llm
+neovim               bin:nvim
+tig
+eza                                      # ls replacement used by `cd` auto-listing
+zsh-autosuggestions  bin:-               # faded completion suggestion
+claude-code          bin:claude  pacman:-
+libnotify            bin:notify-send  brew:-  optional   # timer GUI notifications on Linux
+direnv               optional            # activates devenv/nix shells
+devenv               optional

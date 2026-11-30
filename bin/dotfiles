@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# dotfiles — manage the dotfiles installation
+set -u
+
+# Locate the repo from this script's real path (it is symlinked into ~/.local/bin)
+self=$0
+while [ -L "$self" ]; do
+	t=$(readlink "$self")
+	case $t in /*) self=$t ;; *) self=$(dirname "$self")/$t ;; esac
+done
+DOTFILES_DIR=$(cd "$(dirname "$self")/.." && pwd -P)
+export DOTFILES_DIR
+unset self t
+
+# shellcheck source=../lib/common.sh
+. "$DOTFILES_DIR/lib/common.sh"
+# shellcheck source=../lib/link.sh
+. "$DOTFILES_DIR/lib/link.sh"
+# shellcheck source=../lib/ps1.sh
+. "$DOTFILES_DIR/lib/ps1.sh"
+load_env
+
+usage() {
+	cat <<EOF
+usage: dotfiles <command>
+
+  update   pull the latest changes, check/repair symlinks, rebuild PS1
+  deps     check for and install missing dependencies (system_tools + user_tools)
+  ps1      rebuild the prompt from ps1.spec
+  link     check/repair symlinks only
+  help     show this message
+
+DOTFILES_DIR=$DOTFILES_DIR
+EOF
+}
+
+cmd_link() {
+	info "Checking symlinks"
+	if ! check_links; then
+		if confirm "Repair links (conflicting files are backed up)?"; then
+			fix_links
+		fi
+	fi
+}
+
+cmd_update() {
+	info "Updating $DOTFILES_DIR"
+	if [ -d "$DOTFILES_DIR/.git" ] && git -C "$DOTFILES_DIR" remote get-url origin >/dev/null 2>&1; then
+		git -C "$DOTFILES_DIR" pull --ff-only || warn "git pull failed; continuing with the local copy"
+	else
+		warn "no git remote configured; skipping pull"
+	fi
+	cmd_link
+	info "Rebuilding PS1"
+	build_ps1
+	echo
+	echo "Run ${c_bld}exec zsh${c_rst} to load the changes in this shell."
+}
+
+cmd_deps() {
+	detect_pm || die "no supported package manager (brew, yay, pacman, nix) found"
+	info "Checking dependencies ($PM)"
+	local line missing=()
+	while IFS= read -r line; do
+		if tool_installed "$line"; then
+			ok "$(tool_name "$line")"
+		else
+			warn "$(tool_name "$line"): missing$(tool_has_flag "$line" optional && echo ' (optional)')"
+			missing+=("$line")
+		fi
+	done < <(applicable_tools "$DOTFILES_DIR/system_tools" "$DOTFILES_DIR/user_tools")
+
+	[ ${#missing[@]} -eq 0 ] && { ok "all dependencies installed"; return 0; }
+	confirm "Install ${#missing[@]} missing package(s)?" || return 0
+	install_tool_lines "${missing[@]}"
+}
+
+case ${1:-help} in
+	update) cmd_update ;;
+	deps) cmd_deps ;;
+	ps1) build_ps1 ;;
+	link) cmd_link ;;
+	help | -h | --help) usage ;;
+	*) usage >&2; exit 2 ;;
+esac

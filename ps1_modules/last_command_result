@@ -1,0 +1,5 @@
+# last_command_result: `$(N)` when the last command exited with N != 0
+_ps1_last_command_result() {
+	REPLY=''
+	(( ${_dot_last_status:-0} != 0 )) && REPLY="\$(${_dot_last_status})"
+}

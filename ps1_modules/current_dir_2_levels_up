@@ -1,0 +1,11 @@
+# current_dir_2_levels_up: last two directory names, `...` when parents are hidden
+_ps1_current_dir_2_levels_up() {
+	local p=${(%):-%~}
+	local -a parts=(${(s:/:)p})
+	local limit=2
+	[[ $p == '~'* ]] && limit=3   # "~" counts as a visible element
+	if (( $#parts > limit )); then
+		p=".../${(j:/:)parts[-2,-1]}"
+	fi
+	REPLY=${p//\%/%%}
+}

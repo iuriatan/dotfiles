@@ -1,0 +1,2 @@
+# current_time: hh:mm:ss
+_ps1_current_time() { REPLY='%D{%H:%M:%S}' }

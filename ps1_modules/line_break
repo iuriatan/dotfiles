@@ -1,0 +1,2 @@
+# line_break: continue the prompt on a new line (color is ignored)
+_ps1_line_break() { REPLY=$'\n' }
