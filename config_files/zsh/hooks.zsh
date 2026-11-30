@@ -5,12 +5,17 @@
 
 typeset -g _dot_last_status=0 _dot_cmd_ran=0
 
-_dot_preexec() { _dot_cmd_ran=1 }
+# No datetime line after `clear` (would undo it) or "command not found" (status 127)
+_dot_preexec() {
+	local -a words=(${(z)1})
+	[[ $words[1] == clear ]] && _dot_cmd_ran=0 || _dot_cmd_ran=1
+}
 
 _dot_precmd() {
 	_dot_last_status=$?
-	if (( _dot_cmd_ran )); then
-		_dot_cmd_ran=0
+	local ran=$_dot_cmd_ran
+	_dot_cmd_ran=0
+	if (( ran && _dot_last_status != 127 )); then
 		local z ts
 		strftime -s ts '%Y-%m-%dT%H:%M:%S' $EPOCHSECONDS
 		strftime -s z '%z' $EPOCHSECONDS
