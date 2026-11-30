@@ -5,3 +5,4 @@ hostname:130;130;130
 current_dir_2_levels_up:95;175;255
 git_branch:175;135;255
 git_status:215;175;95
+current_datetime:225;205;170

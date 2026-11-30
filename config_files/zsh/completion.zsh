@@ -1,7 +1,8 @@
 # Completion + faded inline suggestion of the last matching command.
 # Suggestion: zsh-autosuggestions (installed by `dotfiles deps`).
-# Accept it with Tab or Right-arrow; Tab falls back to normal completion.
+# Accept it with Tab or Right-arrow. Shell completions live on Shift+Tab.
 
+zmodload zsh/complist
 autoload -Uz compinit
 mkdir -p ${XDG_CACHE_HOME:-$HOME/.cache}/zsh
 compinit -d ${XDG_CACHE_HOME:-$HOME/.cache}/zsh/zcompdump
@@ -26,16 +27,21 @@ do
 done
 unset _f
 
-# Tab: accept the suggestion when one is shown, otherwise complete
+# Tab: accept the suggestion (does nothing when none is shown)
 _dot_tab() {
 	if [[ -n $POSTDISPLAY ]] && (( $+widgets[autosuggest-accept] )); then
 		zle autosuggest-accept
-	else
-		zle expand-or-complete
 	fi
 }
 zle -N _dot_tab
 bindkey '^I' _dot_tab
+
+# Shift+Tab: request completions in a selectable menu.
+# In the menu: Shift+Tab / arrows move, Enter accepts, Esc or Ctrl-G cancels.
+zstyle ':completion:*' menu select
+bindkey '^[[Z' menu-complete
+bindkey -M menuselect '^[[Z' menu-complete
+bindkey -M menuselect '^[' send-break
 
 # Right-arrow → forward-char (accepts the suggestion at end of line)
 bindkey '^[[C' forward-char

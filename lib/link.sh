@@ -3,6 +3,7 @@
 LINKS="
 config_files/zprofile:.zprofile
 config_files/zshrc:.zshrc
+config_files/vimrc:.vimrc
 config_files/vimrc:.config/nvim/init.vim
 config_files/tigrc:.tigrc
 config_files/CLAUDE.md:.claude/CLAUDE.md

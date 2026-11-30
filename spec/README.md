@@ -64,9 +64,6 @@ building the PS1 definition and optionally a color spec in
 
 ### Command interpretation
 
-A line with the current datetime (ISO8601 Extended format) should be print after
-each command.
-
 A successful `cd` command should generate an automatic `ls`.
 
 ### randpass

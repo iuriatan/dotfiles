@@ -18,7 +18,7 @@ and symlinks the files below. `dotfiles update` pulls from the checkout's own gi
 |--------------------------|----------------------------|
 | `config_files/zprofile`  | `~/.zprofile`              |
 | `config_files/zshrc`     | `~/.zshrc`                 |
-| `config_files/vimrc`     | `~/.config/nvim/init.vim`  |
+| `config_files/vimrc`     | `~/.vimrc` and `~/.config/nvim/init.vim` |
 | `config_files/tigrc`     | `~/.tigrc`                 |
 | `config_files/CLAUDE.md` | `~/.claude/CLAUDE.md`      |
 | `bin/dotfiles`           | `~/.local/bin/dotfiles`    |
