@@ -27,6 +27,8 @@ fi
 if [[ -d $HOME/.asdf ]]; then
 	export ASDF_DATA_DIR=$HOME/.asdf
 	path=($ASDF_DATA_DIR/shims $path)
+	# JAVA_HOME/JDK_HOME follow the active asdf java version (precmd hook)
+	[[ -r $ASDF_DATA_DIR/plugins/java/set-java-home.zsh ]] && source $ASDF_DATA_DIR/plugins/java/set-java-home.zsh
 fi
 
 # rustup
